@@ -1,55 +1,10 @@
-# Gas El Volcán — Microservicio de autenticación (EA3)
+# Auth (puerto 8081)
 
-Emite el JWT que usa todo el sistema. Es el **único** servicio que crea usuarios y firma tokens. `gas-el-volcan-pedidos` (la carpeta vecina en este repositorio) solo los **valida**, con la misma clave y el mismo emisor. Los dos servicios no comparten tablas ni clases.
+Usuarios, login, registro y emisión del JWT. Es el **único** servicio que crea usuarios y firma tokens; los demás (catálogo, pedidos y contacto) solo los validan, con la misma clave y el mismo emisor. No comparten tablas ni clases.
 
-```text
-React (5173) ──login/registro──▶ Auth (8081) ── MySQL gas_volcan_auth
-     │                              │ firma JWT (JWT_SECRET)
-     └──Authorization: Bearer──▶ Pedidos (8082) ── MySQL gas_volcan_pedidos
-                                    valida firma, emisor, vencimiento y rol
-```
+Cómo ejecutar y arquitectura completa: [README principal](../README.md). Los usuarios de prueba se crean con las variables `SEED_*_PASSWORD` del `.env` de la raíz.
 
-## Estructura
-
-```text
-distribuidora-el-volcan-backend/     # este repositorio
-├── gas-el-volcan-auth/              # este microservicio (puerto 8081)
-└── gas-el-volcan-pedidos/           # catalogo y boletas (puerto 8082), trae el docker-compose.yml de MySQL
-```
-
-```text
-gas-el-volcan-auth/
-├── pom.xml
-├── .env.example                 # copiar como .env (no se sube a Git)
-└── src/
-    ├── main/java/gaselvolcan/auth/
-    │   ├── AuthApplication.java
-    │   ├── config/              # SecurityConfig (BCrypt, CORS, reglas), Swagger, usuarios iniciales
-    │   ├── controller/          # AuthController: /api/v1/auth/...
-    │   ├── dto/                 # LoginRequest, RegistroRequest, SesionResponse
-    │   ├── exception/           # ApiError (mismo formato que Pedidos) y manejador global
-    │   ├── model/               # Usuario, Rol
-    │   ├── repository/          # UsuarioRepository
-    │   ├── security/            # JwtService (firma/valida), JwtAuthenticationFilter
-    │   └── service/             # AuthService: login, registro, sesión actual
-    └── test/java/gaselvolcan/auth/
-        ├── security/JwtServiceTest.java
-        └── service/AuthServiceTest.java
-```
-
-## Cómo ejecutarlo
-
-1. MySQL: desde la carpeta `gas-el-volcan-pedidos/`, `docker compose up -d`. Es el mismo contenedor para los dos servicios: cada uno usa su propia base (`gas_volcan_auth` y `gas_volcan_pedidos`).
-2. En esta carpeta (`gas-el-volcan-auth/`), copiar `.env.example` como `.env` y completar:
-   - `DB_PASSWORD`: la clave de root (`MYSQL_ROOT_PASSWORD` del `docker-compose.yml` de Pedidos).
-   - `JWT_SECRET`: el **mismo** Base64 que tiene configurado Pedidos.
-   - `SEED_*_PASSWORD`: las contraseñas de los tres usuarios de prueba.
-3. Ejecutar `AuthApplication.java` desde el IDE (con esta carpeta como directorio de trabajo) o `mvnw.cmd spring-boot:run`.
-4. Abrir `http://localhost:8081/swagger-ui.html`.
-
-Spring Boot lee el `.env` solo (`spring.config.import` en `application.properties`). Si el archivo no existe, se usan las variables de entorno del sistema o de la configuración de ejecución del IDE. La base `gas_volcan_auth` se crea sola la primera vez.
-
-Pruebas: `mvnw.cmd test` (18 pruebas de JwtService y AuthService, sin necesidad de MySQL).
+Pruebas: `.\mvnw.cmd test` (18 pruebas de JwtService y AuthService, sin necesidad de MySQL).
 
 ## Endpoints
 
@@ -68,14 +23,14 @@ React llama a `/refresh` 5 minutos antes de que venza el token, así la sesión 
 - Se vuelve a leer el usuario en la base: si lo desactivaron no se renueva, y si le cambiaron el rol, el token nuevo trae el rol actual.
 - El token lleva el claim `sesionHasta` (8 horas desde el login, `JWT_MAX_SESSION_MS`). Al renovar se conserva, y ningún token vence después de ese límite. Pasadas las 8 horas hay que volver a ingresar.
 
-Cualquier otra ruta responde 401 (sin token) o 403 (con token). Los errores usan el mismo JSON que Pedidos:
+Cualquier otra ruta responde 401 (sin token) o 403 (con token). Los errores usan el mismo JSON que los demás servicios:
 
 ```json
 { "timestamp": "...", "status": 401, "error": "Unauthorized",
   "mensaje": "Correo o contrasena incorrectos", "ruta": "/api/v1/auth/login", "detalles": {} }
 ```
 
-## Contrato del JWT (lo que valida Pedidos)
+## Contrato del JWT (lo que validan los demás servicios)
 
 | Campo | Valor |
 |---|---|
@@ -85,7 +40,7 @@ Cualquier otra ruta responde 401 (sin token) o 403 (con token). Los errores usan
 | `rol` | `ADMIN`, `VENDEDOR` o `CLIENTE` |
 | `nombre` | nombre para mostrar |
 | `exp` | emisión + `JWT_EXPIRATION_MS` (1 hora por defecto), sin pasar de `sesionHasta` |
-| `sesionHasta` | límite para renovar: login + `JWT_MAX_SESSION_MS` (8 horas). Pedidos lo ignora |
+| `sesionHasta` | límite para renovar: login + `JWT_MAX_SESSION_MS` (8 horas). Los demás lo ignoran |
 
 ## Seguridad
 

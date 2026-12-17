@@ -15,10 +15,11 @@ public class OpenApiConfig {
     @Bean
     public OpenAPI definicion() {
         return new OpenAPI()
+            .addServersItem(new io.swagger.v3.oas.models.servers.Server().url("/"))
             .info(new Info()
                 .title("Gas El Volcán - API Pedidos")
                 .version("v1")
-                .description("Categorías, productos, boletas, stock y JWT."))
+                .description("Boletas, detalles y estados. El stock lo administra Catálogo."))
             .addSecurityItem(
                 new SecurityRequirement().addList("bearerAuth")
             )

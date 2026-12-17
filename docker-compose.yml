@@ -1,0 +1,84 @@
+# Sistema completo en local:   docker compose up --build -d
+# Solo la base (servicios desde el IDE):   docker compose up -d mysql
+name: gas-el-volcan
+
+x-servicio: &servicio
+  restart: unless-stopped
+  depends_on:
+    mysql: { condition: service_healthy }
+
+x-entorno: &entorno
+  TZ: America/Santiago # las fechas de boletas y mensajes quedan en hora de Chile
+  DB_PASSWORD: ${DB_PASSWORD:?Copia .env.example como .env}
+  JWT_SECRET: ${JWT_SECRET:?Falta JWT_SECRET en .env}
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Falta MYSQL_ROOT_PASSWORD en .env}
+      APP_DB_PASSWORD: ${DB_PASSWORD:?Falta DB_PASSWORD en .env}
+    ports: ["127.0.0.1:3306:3306"]
+    volumes:
+      - datos:/var/lib/mysql
+      - ./docker/crear-bases.sh:/docker-entrypoint-initdb.d/crear-bases.sh:ro
+    healthcheck:
+      # Por TCP: durante la inicializacion MySQL solo escucha en el socket.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  auth:
+    <<: *servicio
+    build: ./gas-el-volcan-auth
+    ports: ["127.0.0.1:8081:8081"]
+    environment:
+      <<: *entorno
+      DB_URL: jdbc:mysql://mysql:3306/gas_volcan_auth?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Santiago
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_VENDEDOR_PASSWORD: ${SEED_VENDEDOR_PASSWORD:-}
+      SEED_CLIENTE_PASSWORD: ${SEED_CLIENTE_PASSWORD:-}
+
+  catalogo:
+    <<: *servicio
+    build: ./gas-el-volcan-catalogo
+    ports: ["127.0.0.1:8083:8083"]
+    environment:
+      <<: *entorno
+      DB_URL: jdbc:mysql://mysql:3306/gas_volcan_catalogo?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Santiago
+      CLAVE_INTERNA: ${CLAVE_INTERNA:?Falta CLAVE_INTERNA en .env}
+
+  pedidos:
+    <<: *servicio
+    build: ./gas-el-volcan-pedidos
+    ports: ["127.0.0.1:8082:8082"]
+    environment:
+      <<: *entorno
+      DB_URL: jdbc:mysql://mysql:3306/gas_volcan_pedidos?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Santiago
+      CLAVE_INTERNA: ${CLAVE_INTERNA:?Falta CLAVE_INTERNA en .env}
+      CATALOGO_URL: http://catalogo:8083
+
+  contacto:
+    <<: *servicio
+    build: ./gas-el-volcan-contacto
+    ports: ["127.0.0.1:8084:8084"]
+    environment:
+      <<: *entorno
+      DB_URL: jdbc:mysql://mysql:3306/gas_volcan_contacto?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Santiago
+
+  gateway:
+    build: ./gas-el-volcan-gateway
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    environment:
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      AUTH_URL: http://auth:8081
+      CATALOGO_URL: http://catalogo:8083
+      PEDIDOS_URL: http://pedidos:8082
+      CONTACTO_URL: http://contacto:8084
+
+volumes:
+  datos:

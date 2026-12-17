@@ -11,6 +11,8 @@ import java.util.List;
 public class Boleta {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(name="referencia_reserva", nullable=false, updatable=false, unique=true, length=36)
+    private String referenciaReserva; // reserva de stock en Catálogo
     @Column(name="cliente_correo", nullable=false, length=200)
     private String clienteCorreo;
     @Column(nullable=false, length=150)
@@ -19,6 +21,14 @@ public class Boleta {
     private String direccion;
     @Column(nullable=false, length=100)
     private String comuna;
+    // Opcionales en la base: las boletas de la EA3 no los tienen.
+    @Column(length=20)
+    private String telefono;
+    @Column(length=300)
+    private String indicaciones;
+    @Enumerated(EnumType.STRING)
+    @Column(length=20)
+    private FormaPago formaPago;
     @Enumerated(EnumType.STRING)
     @Column(nullable=false, length=20)
     private TipoPrecio tipoPrecio;
@@ -33,6 +43,8 @@ public class Boleta {
     private List<DetalleBoleta> detalles = new ArrayList<>();
 
     public Long getId() { return id; }
+    public String getReferenciaReserva() { return referenciaReserva; }
+    public void setReferenciaReserva(String referenciaReserva) { this.referenciaReserva = referenciaReserva; }
     public String getClienteCorreo() { return clienteCorreo; }
     public void setClienteCorreo(String clienteCorreo) { this.clienteCorreo = clienteCorreo; }
     public String getNombreCliente() { return nombreCliente; }
@@ -41,6 +53,12 @@ public class Boleta {
     public void setDireccion(String direccion) { this.direccion = direccion; }
     public String getComuna() { return comuna; }
     public void setComuna(String comuna) { this.comuna = comuna; }
+    public String getTelefono() { return telefono; }
+    public void setTelefono(String telefono) { this.telefono = telefono; }
+    public String getIndicaciones() { return indicaciones; }
+    public void setIndicaciones(String indicaciones) { this.indicaciones = indicaciones; }
+    public FormaPago getFormaPago() { return formaPago; }
+    public void setFormaPago(FormaPago formaPago) { this.formaPago = formaPago; }
     public TipoPrecio getTipoPrecio() { return tipoPrecio; }
     public void setTipoPrecio(TipoPrecio tipoPrecio) { this.tipoPrecio = tipoPrecio; }
     public EstadoBoleta getEstado() { return estado; }

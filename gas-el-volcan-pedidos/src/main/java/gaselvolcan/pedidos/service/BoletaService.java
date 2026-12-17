@@ -1,5 +1,8 @@
 package gaselvolcan.pedidos.service;
 
+import gaselvolcan.pedidos.client.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import gaselvolcan.pedidos.dto.*;
 import gaselvolcan.pedidos.exception.*;
 import gaselvolcan.pedidos.model.*;
@@ -13,53 +16,77 @@ import java.util.*;
 
 @Service
 public class BoletaService {
+    private static final Logger log = LoggerFactory.getLogger(BoletaService.class);
     private final BoletaRepository boletas;
-    private final ProductoRepository productos;
-    public BoletaService(BoletaRepository boletas, ProductoRepository productos) {
-        this.boletas = boletas; this.productos = productos;
+    private final CatalogoClient catalogo;
+    public BoletaService(BoletaRepository boletas, CatalogoClient catalogo) {
+        this.boletas = boletas; this.catalogo = catalogo;
     }
 
-    @Transactional
+    /**
+     * Pedido repartido en dos servicios (saga): 1) Catalogo descuenta stock, 2) Pedidos guarda la boleta.
+     * No hay una transaccion comun a las dos bases, asi que si falla el paso 2 se compensa el paso 1.
+     */
     public BoletaResponse crear(CrearBoletaRequest req, Authentication usuario) {
         if (usuario == null || usuario.getName() == null || usuario.getName().isBlank())
             throw new AccessDeniedException("Se requiere una sesión válida");
-        // Agrupar códigos repetidos y ordenar: previene compras duplicadas en la misma boleta
-        // y mantiene un orden de bloqueo consistente frente a pedidos simultáneos.
         SortedMap<String, Integer> unidades = new TreeMap<>();
         for (CrearBoletaRequest.ItemPedidoRequest item : req.detalles()) {
-            String codigo = item.codigoProducto().trim().toUpperCase();
-            if (codigo.isBlank()) throw new IllegalArgumentException("Código de producto vacío");
-            unidades.merge(codigo, item.cantidad(), Math::addExact);
+            unidades.merge(item.codigoProducto().trim().toUpperCase(Locale.ROOT), item.cantidad(), Math::addExact);
         }
+        String referencia = UUID.randomUUID().toString();
+        ReservaCatalogo reserva;
+        try {
+            reserva = catalogo.reservar(referencia, unidades);
+        } catch (ServicioNoDisponibleException e) {
+            // Sin respuesta no se sabe si alcanzo a descontar: se libera por si acaso.
+            compensar(referencia);
+            throw e;
+        }
+        try {
+            return respuesta(boletas.saveAndFlush(armarBoleta(req, usuario.getName(), referencia, reserva)));
+        } catch (RuntimeException e) {
+            compensar(referencia);
+            throw e;
+        }
+    }
+
+    private Boleta armarBoleta(CrearBoletaRequest req, String correo, String referencia, ReservaCatalogo reserva) {
         Boleta boleta = new Boleta();
-        boleta.setClienteCorreo(usuario.getName().toLowerCase(Locale.ROOT));
+        boleta.setReferenciaReserva(referencia);
+        boleta.setClienteCorreo(correo.toLowerCase(Locale.ROOT));
         boleta.setNombreCliente(req.nombreCliente().trim());
         boleta.setDireccion(req.direccion().trim());
         boleta.setComuna(req.comuna().trim());
+        boleta.setTelefono(req.telefono());
+        boleta.setIndicaciones(req.indicaciones() == null || req.indicaciones().isBlank() ? null : req.indicaciones().trim());
+        boleta.setFormaPago(req.formaPago());
         boleta.setTipoPrecio(req.tipoPrecio());
         BigDecimal total = BigDecimal.ZERO;
-        for (var item : unidades.entrySet()) {
-            Producto p = productos.bloquearPorCodigo(item.getKey()).orElseThrow(() ->
-                new RecursoNoEncontradoException("Producto no disponible: " + item.getKey()));
-            int cantidad = item.getValue();
-            if (p.getStock() < cantidad) throw new ConflictoNegocioException(
-                "Stock insuficiente para " + p.getCodigo() + ". Disponible: " + p.getStock());
+        for (ReservaCatalogo.Item item : reserva.items()) {
             BigDecimal precio = req.tipoPrecio() == TipoPrecio.COMERCIAL
-                ? p.getPrecioComercial() : p.getPrecioResidencial();
-            BigDecimal subtotal = precio.multiply(BigDecimal.valueOf(cantidad));
-            p.setStock(p.getStock() - cantidad);
+                ? item.precioComercial() : item.precioResidencial();
+            BigDecimal subtotal = precio.multiply(BigDecimal.valueOf(item.cantidad()));
             DetalleBoleta detalle = new DetalleBoleta();
-            detalle.setProducto(p);
-            detalle.setCodigoProducto(p.getCodigo());
-            detalle.setNombreProducto(p.getNombre());
-            detalle.setCantidad(cantidad);
+            detalle.setCodigoProducto(item.codigo());
+            detalle.setNombreProducto(item.nombre());
+            detalle.setCantidad(item.cantidad());
             detalle.setPrecioUnitario(precio); // Foto del precio, no cambia con el catálogo
             detalle.setSubtotal(subtotal);
             boleta.agregarDetalle(detalle);
             total = total.add(subtotal);
         }
         boleta.setTotal(total);
-        return respuesta(boletas.saveAndFlush(boleta));
+        return boleta;
+    }
+
+    private void compensar(String referencia) {
+        try {
+            catalogo.liberar(referencia);
+        } catch (RuntimeException e) {
+            // El cliente debe ver el error original; este queda registrado para liberarlo a mano.
+            log.error("No se pudo liberar la reserva {}: revisar el stock en Catalogo", referencia, e);
+        }
     }
 
     @Transactional(readOnly=true)
@@ -92,18 +119,12 @@ public class BoletaService {
             case ENTREGADA, CANCELADA -> false;
         };
         if (!permitido) throw new ConflictoNegocioException("Transición no permitida: " + actual + " -> " + nuevo);
-        if (nuevo == EstadoBoleta.CANCELADA) {
-            // Conservar las líneas históricas; restaurar las unidades reservadas.
-            // Boleta bloqueada evita doble reintegro. Bloquear productos en orden estable.
-            List<DetalleBoleta> detalles = new ArrayList<>(boleta.getDetalles());
-            detalles.sort(Comparator.comparing(DetalleBoleta::getCodigoProducto));
-            for (DetalleBoleta d : detalles) {
-                Producto p = productos.bloquearIncluyendoInactivos(d.getCodigoProducto()).orElseThrow(() ->
-                    new ConflictoNegocioException("Producto desactivado al cancelar: " + d.getCodigoProducto()));
-                p.setStock(Math.addExact(p.getStock(), d.getCantidad()));
-            }
-        }
         boleta.setEstado(nuevo);
+        if (nuevo == EstadoBoleta.CANCELADA) {
+            // Si Catálogo no responde, la excepción revierte el cambio de estado y se puede reintentar.
+            boletas.flush();
+            catalogo.liberar(boleta.getReferenciaReserva());
+        }
         return respuesta(boleta);
     }
 
@@ -116,6 +137,6 @@ public class BoletaService {
             d.getCodigoProducto(), d.getNombreProducto(), d.getCantidad(),
             d.getPrecioUnitario(), d.getSubtotal())).toList();
         return new BoletaResponse(b.getId(), b.getClienteCorreo(), b.getNombreCliente(), b.getDireccion(),
-            b.getComuna(), b.getTipoPrecio(), b.getEstado(), b.getFecha(), b.getTotal(), detalles);
+            b.getComuna(), b.getTelefono(), b.getIndicaciones(), b.getFormaPago(), b.getTipoPrecio(), b.getEstado(), b.getFecha(), b.getTotal(), detalles);
     }
 }

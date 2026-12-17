@@ -11,9 +11,7 @@ public class DetalleBoleta {
     @ManyToOne(fetch=FetchType.LAZY, optional=false)
     @JoinColumn(name="boleta_id", nullable=false)
     private Boleta boleta;
-    @ManyToOne(fetch=FetchType.LAZY, optional=false)
-    @JoinColumn(name="producto_id", nullable=false)
-    private Producto producto;
+    // Referencia por código al producto de Catálogo: no hay clave foránea entre bases distintas.
     @Column(nullable=false, length=20)
     private String codigoProducto;
     @Column(nullable=false, length=230)
@@ -28,8 +26,6 @@ public class DetalleBoleta {
     public Long getId() { return id; }
     public Boleta getBoleta() { return boleta; }
     public void setBoleta(Boleta boleta) { this.boleta = boleta; }
-    public Producto getProducto() { return producto; }
-    public void setProducto(Producto producto) { this.producto = producto; }
     public String getCodigoProducto() { return codigoProducto; }
     public void setCodigoProducto(String codigoProducto) { this.codigoProducto = codigoProducto; }
     public String getNombreProducto() { return nombreProducto; }

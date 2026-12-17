@@ -5,24 +5,18 @@ import gaselvolcan.pedidos.security.JwtAuthenticationFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import tools.jackson.databind.json.JsonMapper;
 
+/** CORS no se configura aqui: el navegador solo habla con el gateway. */
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
@@ -31,7 +25,6 @@ public class SecurityConfig {
                                     JwtAuthenticationFilter jwtFilter,
                                     JsonMapper json) throws Exception {
         return http.csrf(csrf -> csrf.disable())
-            .cors(Customizer.withDefaults())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .httpBasic(b -> b.disable())
             .formLogin(f -> f.disable())
@@ -41,25 +34,10 @@ public class SecurityConfig {
                 .accessDeniedHandler((req, res, ex) -> responder(res, json, 403,
                     "No tienes permisos para esta operación", req.getRequestURI())))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/error").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/productos", "/api/v1/productos/**",
-                    "/api/v1/categorias", "/api/v1/categorias/**").permitAll()
                 .anyRequest().authenticated())
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
             .build();
-    }
-
-    @Bean
-    CorsConfigurationSource corsConfigurationSource(
-        @Value("${app.cors.allowed-origin}") String frontend) {
-        CorsConfiguration c = new CorsConfiguration();
-        c.setAllowedOrigins(List.of(frontend));
-        c.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-        c.setAllowedHeaders(List.of("Content-Type", "Authorization"));
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", c);
-        return source;
     }
 
     private void responder(HttpServletResponse res, JsonMapper json, int status,

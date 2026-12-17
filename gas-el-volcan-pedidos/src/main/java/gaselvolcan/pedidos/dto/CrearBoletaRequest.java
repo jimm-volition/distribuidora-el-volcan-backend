@@ -1,5 +1,6 @@
 package gaselvolcan.pedidos.dto;
 
+import gaselvolcan.pedidos.model.FormaPago;
 import gaselvolcan.pedidos.model.TipoPrecio;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -9,6 +10,9 @@ public record CrearBoletaRequest(
     @NotBlank @Size(max=150) String nombreCliente,
     @NotBlank @Size(max=300) String direccion,
     @NotBlank @Size(max=100) String comuna,
+    @NotBlank @Pattern(regexp="\\+569\\d{8}", message="debe tener el formato +569XXXXXXXX") String telefono,
+    @Size(max=300) String indicaciones,
+    @NotNull FormaPago formaPago,
     @NotNull TipoPrecio tipoPrecio,
     @NotEmpty List<@Valid ItemPedidoRequest> detalles
 ) {

@@ -1,0 +1,3 @@
+# Produccion (AWS EC2): solo escucha en la maquina; desde Internet se entra por Nginx.
+server:
+  address: 127.0.0.1

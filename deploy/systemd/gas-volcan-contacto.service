@@ -1,0 +1,15 @@
+[Unit]
+Description=Gas El Volcan - Contacto (127.0.0.1:8084)
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/gas-volcan/contacto
+EnvironmentFile=/etc/gas-volcan/contacto.env
+ExecStart=/usr/bin/java -Xms64m -Xmx256m -jar /opt/gas-volcan/contacto/app.jar
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

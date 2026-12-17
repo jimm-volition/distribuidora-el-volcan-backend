@@ -1,5 +1,5 @@
 [Unit]
-Description=Gas El Volcan - Pedidos API (127.0.0.1:8082)
+Description=Gas El Volcan - Pedidos (127.0.0.1:8082)
 After=network.target mysql.service
 Wants=mysql.service
 
@@ -7,7 +7,7 @@ Wants=mysql.service
 User=ubuntu
 WorkingDirectory=/opt/gas-volcan/pedidos
 EnvironmentFile=/etc/gas-volcan/pedidos.env
-ExecStart=/usr/bin/java -Xms128m -Xmx512m -jar /opt/gas-volcan/pedidos/app.jar
+ExecStart=/usr/bin/java -Xms64m -Xmx256m -jar /opt/gas-volcan/pedidos/app.jar
 Restart=on-failure
 RestartSec=5
 

@@ -1,0 +1,15 @@
+[Unit]
+Description=Gas El Volcan - Gateway (127.0.0.1:8080)
+After=network.target
+
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/gas-volcan/gateway
+EnvironmentFile=/etc/gas-volcan/gateway.env
+ExecStart=/usr/bin/java -Xms64m -Xmx256m -jar /opt/gas-volcan/gateway/app.jar
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

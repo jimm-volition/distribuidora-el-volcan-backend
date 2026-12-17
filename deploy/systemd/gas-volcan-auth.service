@@ -1,5 +1,5 @@
 [Unit]
-Description=Gas El Volcan - Auth API (127.0.0.1:8081)
+Description=Gas El Volcan - Auth (127.0.0.1:8081)
 After=network.target mysql.service
 Wants=mysql.service
 
@@ -7,7 +7,7 @@ Wants=mysql.service
 User=ubuntu
 WorkingDirectory=/opt/gas-volcan/auth
 EnvironmentFile=/etc/gas-volcan/auth.env
-ExecStart=/usr/bin/java -Xms128m -Xmx512m -jar /opt/gas-volcan/auth/app.jar
+ExecStart=/usr/bin/java -Xms64m -Xmx256m -jar /opt/gas-volcan/auth/app.jar
 Restart=on-failure
 RestartSec=5
 

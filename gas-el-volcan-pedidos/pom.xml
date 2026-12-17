@@ -13,7 +13,7 @@
     <artifactId>gas-el-volcan-pedidos</artifactId>
     <version>1.0.0</version>
     <name>Gas El Volcan - Pedidos</name>
-    <description>EA3 DSY1104 - Microservicio de catalogo, boletas e inventario</description>
+    <description>EFT DSY1104 - Microservicio de boletas (pedidos)</description>
     <properties>
         <java.version>17</java.version>
     </properties>

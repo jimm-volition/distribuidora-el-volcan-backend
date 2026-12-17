@@ -28,7 +28,7 @@ public class BoletaController {
     }
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMIN','CLIENTE')")
-    @Operation(summary="Crear pedido, calcula precios y descuenta stock en una transacción")
+    @Operation(summary="Crear pedido: reserva stock en Catálogo, calcula el total y guarda la boleta")
     public ResponseEntity<BoletaResponse> crear(@Valid @RequestBody CrearBoletaRequest req, Authentication usuario) {
         return ResponseEntity.status(HttpStatus.CREATED).body(servicio.crear(req, usuario));
     }

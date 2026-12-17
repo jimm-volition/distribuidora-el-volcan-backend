@@ -41,6 +41,10 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> acceso(AccessDeniedException e, HttpServletRequest req) {
         return error(HttpStatus.FORBIDDEN, "No tienes permisos para esta operación", req, Map.of());
     }
+    @ExceptionHandler(ServicioNoDisponibleException.class)
+    public ResponseEntity<ApiError> noDisponible(ServicioNoDisponibleException e, HttpServletRequest req) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), req, Map.of());
+    }
     private ResponseEntity<ApiError> error(HttpStatus status, String mensaje, HttpServletRequest req, Map<String,String> detalles) {
         return ResponseEntity.status(status).body(new ApiError(LocalDateTime.now(), status.value(),
             status.getReasonPhrase(), mensaje, req.getRequestURI(), detalles));

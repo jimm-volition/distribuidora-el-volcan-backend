@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Prepara una instancia EC2 Ubuntu UNA sola vez (Guia 18, pasos 6, 10, 11 y 14):
 #   - instala MySQL 8, Java 21, Nginx
-#   - crea dos bases y dos usuarios MySQL separados
+#   - crea una base y un usuario MySQL por microservicio
 #   - genera las contrasenas de base y el JWT_SECRET (no quedan en Git ni en la pantalla)
-#   - crea /etc/gas-volcan/auth.env y pedidos.env (chmod 600, solo root)
+#   - crea un /etc/gas-volcan/SERVICIO.env por microservicio (chmod 600, solo root)
+#   - si el servidor viene de la EA3, separa la base de pedidos en catalogo + pedidos
 #   - instala los servicios systemd y el sitio de Nginx
 # Uso (en la EC2):  sudo bash /tmp/gas-volcan/deploy/preparar-servidor.sh
 # Se puede volver a correr: no pisa los .env ni las contrasenas que ya existen.
@@ -15,6 +16,7 @@ ENV_DIR=/etc/gas-volcan
 
 echo "==> Instalando paquetes"
 export DEBIAN_FRONTEND=noninteractive
+timedatectl set-timezone America/Santiago # fechas de boletas y mensajes en hora de Chile
 apt-get update -q
 apt-get install -y -q mysql-server openjdk-21-jre-headless nginx curl openssl
 systemctl enable --now mysql nginx
@@ -27,66 +29,74 @@ echo "    ${IP:-no disponible}"
 mkdir -p "$ENV_DIR"
 chmod 755 "$ENV_DIR"
 
-if [[ ! -f "$ENV_DIR/auth.env" || ! -f "$ENV_DIR/pedidos.env" ]]; then
-  echo "==> Generando secretos"
-  JWT_SECRET=$(openssl rand -base64 32)
-  CLAVE_AUTH=$(openssl rand -hex 16)
-  CLAVE_PEDIDOS=$(openssl rand -hex 16)
+SERVICIOS_BD=(auth catalogo pedidos contacto)
+SERVICIOS=("${SERVICIOS_BD[@]}" gateway)
 
+# Valor de una variable en un .env ya existente (vacio si no esta).
+leer() { [[ -f "$ENV_DIR/$1.env" ]] && sed -n "s/^$2=//p" "$ENV_DIR/$1.env" | head -1 || true; }
+
+# En un servidor de la EA3 se reutilizan los secretos que ya existen.
+JWT_SECRET=$(leer auth JWT_SECRET); JWT_SECRET=${JWT_SECRET:-$(openssl rand -base64 32)}
+CLAVE_INTERNA=$(leer catalogo CLAVE_INTERNA); CLAVE_INTERNA=${CLAVE_INTERNA:-$(openssl rand -hex 24)}
+
+if [[ ! -f "$ENV_DIR/auth.env" ]]; then
   echo "Contrasenas de los usuarios de prueba (Enter = valor de la demo):"
   read -r -p "  admin@volcan.cl    [Admin1234]: " SEED_ADMIN;    SEED_ADMIN=${SEED_ADMIN:-Admin1234}
   read -r -p "  vendedor@volcan.cl [Vendedor1]: " SEED_VENDEDOR; SEED_VENDEDOR=${SEED_VENDEDOR:-Vendedor1}
   read -r -p "  cliente@volcan.cl  [Cliente123]: " SEED_CLIENTE; SEED_CLIENTE=${SEED_CLIENTE:-Cliente123}
+fi
 
-  echo "==> Creando bases y usuarios MySQL (uno por servicio)"
+umask 077
+echo "==> Bases, usuarios MySQL y archivos .env (uno por servicio)"
+for s in "${SERVICIOS_BD[@]}"; do
+  mysql -e "CREATE DATABASE IF NOT EXISTS gas_volcan_$s CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+  if [[ -f "$ENV_DIR/$s.env" ]]; then echo "    $s.env ya existe: se conserva"; continue; fi
+  CLAVE=$(openssl rand -hex 16)
   mysql <<SQL
-CREATE DATABASE IF NOT EXISTS gas_volcan_auth CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE DATABASE IF NOT EXISTS gas_volcan_pedidos CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER IF NOT EXISTS 'auth_app'@'localhost' IDENTIFIED BY '${CLAVE_AUTH}';
-CREATE USER IF NOT EXISTS 'pedidos_app'@'localhost' IDENTIFIED BY '${CLAVE_PEDIDOS}';
-ALTER USER 'auth_app'@'localhost' IDENTIFIED BY '${CLAVE_AUTH}';
-ALTER USER 'pedidos_app'@'localhost' IDENTIFIED BY '${CLAVE_PEDIDOS}';
-GRANT ALL PRIVILEGES ON gas_volcan_auth.* TO 'auth_app'@'localhost';
-GRANT ALL PRIVILEGES ON gas_volcan_pedidos.* TO 'pedidos_app'@'localhost';
-FLUSH PRIVILEGES;
+CREATE USER IF NOT EXISTS '${s}_app'@'localhost' IDENTIFIED BY '${CLAVE}';
+ALTER USER '${s}_app'@'localhost' IDENTIFIED BY '${CLAVE}';
+GRANT ALL PRIVILEGES ON gas_volcan_$s.* TO '${s}_app'@'localhost';
 SQL
-
-  echo "==> Escribiendo $ENV_DIR/auth.env y pedidos.env"
-  umask 077
-  cat > "$ENV_DIR/auth.env" <<ENV
+  cat > "$ENV_DIR/$s.env" <<ENV
 SPRING_PROFILES_ACTIVE=prod
-DB_URL=jdbc:mysql://localhost:3306/gas_volcan_auth?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Santiago
-DB_USER=auth_app
-DB_PASSWORD=${CLAVE_AUTH}
+DB_URL=jdbc:mysql://localhost:3306/gas_volcan_$s?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Santiago
+DB_USER=${s}_app
+DB_PASSWORD=${CLAVE}
 JWT_SECRET=${JWT_SECRET}
 JWT_ISSUER=gas-el-volcan-auth
-FRONTEND_URL=http://${IP:-localhost}
+ENV
+  if [[ $s == auth ]]; then cat >> "$ENV_DIR/auth.env" <<ENV
 SEED_ADMIN_PASSWORD=${SEED_ADMIN}
 SEED_VENDEDOR_PASSWORD=${SEED_VENDEDOR}
 SEED_CLIENTE_PASSWORD=${SEED_CLIENTE}
 ENV
-  cat > "$ENV_DIR/pedidos.env" <<ENV
-SPRING_PROFILES_ACTIVE=prod
-DB_URL=jdbc:mysql://localhost:3306/gas_volcan_pedidos?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Santiago
-DB_USER=pedidos_app
-DB_PASSWORD=${CLAVE_PEDIDOS}
-JWT_SECRET=${JWT_SECRET}
-JWT_ISSUER=gas-el-volcan-auth
-FRONTEND_URL=http://${IP:-localhost}
-ENV
-  chown root:root "$ENV_DIR"/*.env
-  chmod 600 "$ENV_DIR"/*.env
-else
-  echo "==> $ENV_DIR/*.env ya existen: se conservan"
+  fi
+done
+for s in catalogo pedidos; do
+  grep -q '^CLAVE_INTERNA=' "$ENV_DIR/$s.env" || echo "CLAVE_INTERNA=${CLAVE_INTERNA}" >> "$ENV_DIR/$s.env"
+done
+# React y la API salen del mismo origen (Nginx), asi que CORS no interviene aunque cambie la IP.
+printf 'SPRING_PROFILES_ACTIVE=prod\nFRONTEND_URL=http://%s\n' "${IP:-localhost}" > "$ENV_DIR/gateway.env"
+chown root:root "$ENV_DIR"/*.env
+chmod 600 "$ENV_DIR"/*.env
+umask 022
+
+# Servidor que viene de la EA3: el catalogo todavia esta dentro de la base de pedidos.
+if [[ $(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='gas_volcan_pedidos' AND TABLE_NAME='productos'") == 1 ]]; then
+  echo "==> Migrando los datos de la EA3 (respaldo en /root)"
+  systemctl stop gas-volcan-auth gas-volcan-pedidos || true
+  mysqldump gas_volcan_pedidos > "/root/gas_volcan_pedidos-ea3-$(date +%F-%H%M%S).sql"
+  mysql < "$DIR/migrar-desde-ea3.sql"
 fi
 
 echo "==> Instalando servicios systemd"
-mkdir -p /opt/gas-volcan/auth /opt/gas-volcan/pedidos
+for s in "${SERVICIOS[@]}"; do
+  mkdir -p "/opt/gas-volcan/$s"
+  install -m 644 "$DIR/systemd/gas-volcan-$s.service" /etc/systemd/system/
+done
 chown -R ubuntu:ubuntu /opt/gas-volcan
-install -m 644 "$DIR/systemd/gas-volcan-auth.service" /etc/systemd/system/
-install -m 644 "$DIR/systemd/gas-volcan-pedidos.service" /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable gas-volcan-auth gas-volcan-pedidos
+for s in "${SERVICIOS[@]}"; do systemctl enable "gas-volcan-$s"; done
 
 echo "==> Configurando Nginx"
 mkdir -p /var/www/gas-volcan
